@@ -7,3 +7,28 @@ body {
   margin: 0;
   padding: 0;
 }
+
+:root {
+  color-scheme: dark;
+}
+
+/* Remove clunky browser spinner arrows on number inputs */
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type="number"] {
+  -moz-appearance: textfield;
+}
+
+/* Tint native date-picker calendar icon to match the cyan/slate theme */
+input[type="date"]::-webkit-calendar-picker-indicator {
+  filter: invert(0.75) sepia(0.3) saturate(4) hue-rotate(155deg);
+  cursor: pointer;
+  opacity: 0.75;
+  transition: opacity 150ms ease;
+}
+input[type="date"]::-webkit-calendar-picker-indicator:hover {
+  opacity: 1;
+}

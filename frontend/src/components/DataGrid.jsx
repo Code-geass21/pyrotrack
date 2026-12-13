@@ -1,48 +1,57 @@
 import React, { useState } from "react";
 import { motion } from "framer-motion";
 import toast from "react-hot-toast";
-import { Pencil, FileText, Paperclip } from "lucide-react";
+import { Pencil, FileText, Paperclip, Calendar, Coins, Plus } from "lucide-react";
 import { getTodayIST } from "../utils/dateUtils";
 
 export default function DataGrid({ entries, refreshData, token }) {
-  const [orderDate, setOrderDate] = useState("");
+  const today = getTodayIST();
+  const [orderDate, setOrderDate] = useState(today);
   const [amount, setAmount] = useState("");
   const [commission, setCommission] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [editRowId, setEditRowId] = useState(null);
   const [editForm, setEditForm] = useState({});
   const [actionDates, setActionDates] = useState({});
-  const today = getTodayIST();
 
   const authHeaders = { Authorization: `Bearer ${token}` };
   const jsonHeaders = { "Content-Type": "application/json", ...authHeaders };
 
-  const handleNewOrder = async () => {
+  const parsedAmount = parseFloat(amount) || 0;
+  const parsedCommission = parseFloat(commission) || 0;
+  const liveTotal = parsedAmount + parsedCommission;
+
+  const handleNewOrder = async (e) => {
+    e.preventDefault();
     if (!orderDate || !amount) {
-      toast.error("Please fill in both the date and amount.");
+      toast.error("Please enter both the order date and cylinder cost.");
       return;
     }
+    setIsSubmitting(true);
     try {
       const res = await fetch("/api/v1/entries", {
         method: "POST",
         headers: jsonHeaders,
         body: JSON.stringify({
           ordered: orderDate,
-          paid: Number(amount),
-          commission: commission === "" ? 0 : Number(commission),
+          paid: parseFloat(amount),
+          commission: parseFloat(commission) || 0,
         }),
       });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
-        toast.error(errData.detail || `Request failed (${res.status})`);
+        toast.error(errData.detail || `Failed to save order (${res.status})`);
         return;
       }
-      setOrderDate("");
+      setOrderDate(getTodayIST());
       setAmount("");
       setCommission("");
-      toast.success("Cylinder entry created");
+      toast.success("Cylinder order logged!");
       refreshData();
     } catch (err) {
-      toast.error(err.message);
+      toast.error("Network error: " + err.message);
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -164,34 +173,122 @@ export default function DataGrid({ entries, refreshData, token }) {
     <div className="bg-slate-900 p-6 rounded-xl border border-slate-800 shadow-2xl h-full flex flex-col">
       <h2 className="text-xl font-bold text-white mb-6 tracking-wide flex-shrink-0">CYLINDER LOG</h2>
 
-      <div className="flex gap-3 mb-6 flex-shrink-0 flex-wrap">
-        <input
-          type="date"
-          className="bg-slate-800 text-white p-2 rounded border border-slate-700 focus:outline-none focus:border-[#00D4FF]"
-          value={orderDate}
-          onChange={(e) => setOrderDate(e.target.value)}
-        />
-        <input
-          type="number"
-          placeholder="Cost (₹)"
-          className="bg-slate-800 text-white p-2 rounded w-24 border border-slate-700 focus:outline-none focus:border-[#00D4FF]"
-          value={amount}
-          onChange={(e) => setAmount(e.target.value)}
-        />
-        <input
-          type="number"
-          placeholder="Tip/Comm (₹)"
-          className="bg-slate-800 text-white p-2 rounded w-28 border border-slate-700 focus:outline-none focus:border-amber-400"
-          value={commission}
-          onChange={(e) => setCommission(e.target.value)}
-        />
-        <button
-          onClick={handleNewOrder}
-          className="bg-[#00D4FF] text-black px-5 py-2 rounded font-bold hover:bg-cyan-400 shadow-[0_0_15px_rgba(0,212,255,0.4)]"
-        >
-          SAVE
-        </button>
-      </div>
+      <form
+        onSubmit={handleNewOrder}
+        className="mb-6 flex-shrink-0 rounded-xl bg-[#080C10]/90 border border-slate-800 p-4 shadow-inner"
+      >
+        {/* Top bar: section label + live total badge */}
+        <div className="flex items-center justify-between mb-3">
+          <span className="text-[11px] font-bold uppercase tracking-widest text-slate-400">
+            New Cylinder Order
+          </span>
+          {liveTotal > 0 && (
+            <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#00D4FF]/10 text-[#00D4FF] border border-[#00D4FF]/25">
+              Total: ₹{liveTotal.toLocaleString("en-IN")}
+            </span>
+          )}
+        </div>
+
+        {/* Inputs grid */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
+          {/* Order Date */}
+          <div className="lg:col-span-4">
+            <div className="flex items-center justify-between mb-1.5">
+              <label
+                htmlFor="order-date"
+                className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5"
+              >
+                <Calendar className="w-3 h-3 text-[#00D4FF]" />
+                Order Date
+              </label>
+              {orderDate !== today && (
+                <button
+                  type="button"
+                  onClick={() => setOrderDate(today)}
+                  className="text-[10px] font-semibold text-[#00D4FF]/80 hover:text-[#00D4FF] transition-colors"
+                >
+                  Today
+                </button>
+              )}
+            </div>
+            <input
+              id="order-date"
+              type="date"
+              required
+              value={orderDate}
+              onChange={(e) => setOrderDate(e.target.value)}
+              className="w-full h-10 bg-slate-900/90 text-white text-sm px-3 rounded-lg border border-slate-700/80 focus:outline-none focus:border-[#00D4FF] focus:ring-2 focus:ring-[#00D4FF]/20 transition-all"
+            />
+          </div>
+
+          {/* Cylinder Cost */}
+          <div className="lg:col-span-3">
+            <label
+              htmlFor="order-cost"
+              className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5"
+            >
+              Cylinder Cost
+            </label>
+            <div className="relative flex items-center">
+              <span className="absolute left-3 text-sm font-bold text-[#00D4FF] pointer-events-none">
+                ₹
+              </span>
+              <input
+                id="order-cost"
+                type="number"
+                inputMode="decimal"
+                step="any"
+                min="0"
+                required
+                placeholder="900"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                className="w-full h-10 bg-slate-900/90 text-white text-sm pl-7 pr-3 rounded-lg border border-slate-700/80 placeholder:text-slate-600 focus:outline-none focus:border-[#00D4FF] focus:ring-2 focus:ring-[#00D4FF]/20 transition-all"
+              />
+            </div>
+          </div>
+
+          {/* Tip / Commission */}
+          <div className="lg:col-span-3">
+            <label
+              htmlFor="order-tip"
+              className="text-[10px] font-bold uppercase tracking-wider text-amber-400/90 mb-1.5 flex items-center gap-1.5"
+            >
+              <Coins className="w-3 h-3 text-amber-400" />
+              Tip / Comm
+              <span className="text-slate-600 font-normal normal-case">(opt)</span>
+            </label>
+            <div className="relative flex items-center">
+              <span className="absolute left-3 text-sm font-bold text-amber-400 pointer-events-none">
+                ₹
+              </span>
+              <input
+                id="order-tip"
+                type="number"
+                inputMode="decimal"
+                step="any"
+                min="0"
+                placeholder="0"
+                value={commission}
+                onChange={(e) => setCommission(e.target.value)}
+                className="w-full h-10 bg-slate-900/90 text-white text-sm pl-7 pr-3 rounded-lg border border-slate-700/80 placeholder:text-slate-600 focus:outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-400/20 transition-all"
+              />
+            </div>
+          </div>
+
+          {/* Submit Button */}
+          <div className="lg:col-span-2">
+            <button
+              type="submit"
+              disabled={isSubmitting}
+              className="w-full h-10 bg-gradient-to-r from-[#00D4FF] to-cyan-400 text-slate-950 font-black text-xs uppercase tracking-wider rounded-lg shadow-[0_0_18px_rgba(0,212,255,0.3)] hover:shadow-[0_0_24px_rgba(0,212,255,0.5)] hover:brightness-110 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-1.5"
+            >
+              <Plus className="w-4 h-4 stroke-[2.5]" />
+              {isSubmitting ? "Saving..." : "Log"}
+            </button>
+          </div>
+        </div>
+      </form>
 
       <div className="overflow-x-auto overflow-y-auto max-h-[450px] border border-slate-800 rounded-lg bg-slate-950 flex-1">
         <table className="w-full text-left text-sm text-slate-300 relative">
