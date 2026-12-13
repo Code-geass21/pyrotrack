@@ -5,7 +5,9 @@ import io
 import json
 import logging
 import os
+from pathlib import Path
 import shutil
+import sqlite3
 import tempfile
 from typing import List, Optional
 import zipfile
@@ -28,7 +30,15 @@ logger = logging.getLogger("pyrotrack")
 
 DATA_DIR = "/app/data"
 RECEIPTS_DIR = os.path.join(DATA_DIR, "receipts")
+APP_BACKUP_DIR = os.path.join(DATA_DIR, "backups")
+HOST_BACKUP_DIR = os.environ.get("HOST_BACKUP_DIR", "/host_backups")
+AUTO_BACKUP_ENABLED = os.environ.get("AUTO_BACKUP_ENABLED", "true").lower() == "true"
+AUTO_BACKUP_TIME = os.environ.get("AUTO_BACKUP_TIME", "02:00")  # HH:MM in TZ (IST)
+AUTO_BACKUP_KEEP_DAYS = int(os.environ.get("AUTO_BACKUP_KEEP_DAYS", "30"))
+APP_BACKUP_KEEP_COUNT = int(os.environ.get("APP_BACKUP_KEEP_COUNT", "15"))
+
 os.makedirs(RECEIPTS_DIR, exist_ok=True)
+os.makedirs(APP_BACKUP_DIR, exist_ok=True)
 
 SECRET_KEY = os.environ.get("PYROTRACK_SECRET_KEY", "")
 if len(SECRET_KEY) < 32:
@@ -70,6 +80,197 @@ def resolve_receipt_file(receipt_path: Optional[str]) -> Optional[str]:
     return full_path
 
 
+def _build_backup_zip_sync(target_dir: str, prefix: str) -> dict:
+    if not os.path.isdir(target_dir):
+        raise RuntimeError(f"Backup directory does not exist: {target_dir}")
+
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    zip_name = f"pyrotrack_{prefix}_{timestamp}.zip"
+    final_zip_path = os.path.join(target_dir, zip_name)
+    tmp_zip_path = final_zip_path + ".tmp"
+    db_src_path = os.path.join(DATA_DIR, "util_data.db")
+
+    receipts_count = 0
+    with tempfile.TemporaryDirectory(prefix="bk_snap_", dir=DATA_DIR) as snap_dir:
+        db_snap_path = os.path.join(snap_dir, "util_data.db")
+
+        # Atomic online SQLite backup (safely includes WAL data without copying -wal/-shm)
+        src_conn = sqlite3.connect(db_src_path, timeout=15)
+        dst_conn = sqlite3.connect(db_snap_path)
+        try:
+            src_conn.backup(dst_conn)
+        finally:
+            dst_conn.close()
+            src_conn.close()
+
+        with zipfile.ZipFile(tmp_zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.write(db_snap_path, "util_data.db")
+
+            if os.path.isdir(RECEIPTS_DIR):
+                for root, _, files in os.walk(RECEIPTS_DIR):
+                    for fname in sorted(files):
+                        if fname.startswith("."):
+                            continue
+                        full_path = os.path.join(root, fname)
+                        arcname = os.path.relpath(full_path, DATA_DIR)  # receipts/<filename>
+                        zf.write(full_path, arcname)
+                        receipts_count += 1
+
+    os.replace(tmp_zip_path, final_zip_path)
+    return {
+        "filename": zip_name,
+        "path": final_zip_path,
+        "size_bytes": os.path.getsize(final_zip_path),
+        "receipts_count": receipts_count,
+        "created_at": datetime.now().isoformat(),
+    }
+
+
+def _prune_old_backups(target_dir: str, prefix: str, keep_days: int = None, keep_count: int = None):
+    if not os.path.isdir(target_dir):
+        return
+    files = sorted(
+        (
+            f for f in Path(target_dir).glob(f"pyrotrack_{prefix}_*.zip")
+            if f.is_file()
+        ),
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )
+    if keep_count is not None and len(files) > keep_count:
+        for old_file in files[keep_count:]:
+            try:
+                old_file.unlink()
+            except OSError:
+                pass
+    if keep_days is not None:
+        cutoff = datetime.now().timestamp() - (keep_days * 86400)
+        for f in files:
+            if f.stat().st_mtime < cutoff:
+                try:
+                    f.unlink()
+                except OSError:
+                    pass
+
+
+async def create_backup_snapshot(target: str = "app") -> dict:
+    if target == "host":
+        if not os.path.isdir(HOST_BACKUP_DIR):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Host backup folder ({HOST_BACKUP_DIR}) is not mounted in Docker.",
+            )
+        info = await asyncio.to_thread(_build_backup_zip_sync, HOST_BACKUP_DIR, "auto")
+        await asyncio.to_thread(_prune_old_backups, HOST_BACKUP_DIR, "auto", keep_days=AUTO_BACKUP_KEEP_DAYS)
+        return info
+
+    os.makedirs(APP_BACKUP_DIR, exist_ok=True)
+    info = await asyncio.to_thread(_build_backup_zip_sync, APP_BACKUP_DIR, "manual")
+    await asyncio.to_thread(_prune_old_backups, APP_BACKUP_DIR, "manual", keep_count=APP_BACKUP_KEEP_COUNT)
+    return info
+
+
+def _resolve_backup_file(target: str, filename: str) -> str:
+    if target == "app":
+        base_dir = APP_BACKUP_DIR
+    elif target == "host":
+        base_dir = HOST_BACKUP_DIR
+    else:
+        raise HTTPException(status_code=400, detail="target must be 'app' or 'host'")
+
+    clean_name = os.path.basename(filename or "")
+    if not clean_name.lower().endswith(".zip") or clean_name != filename:
+        raise HTTPException(status_code=400, detail="Invalid backup filename.")
+
+    full_path = os.path.realpath(os.path.join(base_dir, clean_name))
+    base_real = os.path.realpath(base_dir)
+    if not full_path.startswith(base_real + os.sep) or not os.path.isfile(full_path):
+        raise HTTPException(status_code=404, detail="Backup file not found.")
+    return full_path
+
+
+def _count_zip_attachments(zip_path: str) -> int:
+    try:
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            count = 0
+            for name in zf.namelist():
+                norm = name.replace("\\", "/")
+                fname = os.path.basename(norm)
+                if not fname or fname.startswith("._"):
+                    continue
+                if norm.startswith("receipts/") or fname.startswith("receipt_"):
+                    if os.path.splitext(fname)[1].lower() in ALLOWED_RECEIPT_EXTS:
+                        count += 1
+            return count
+    except Exception:
+        return 0
+
+
+def _extract_backup_zip(zip_path: str, temp_extract_dir: str) -> int:
+    valid_db_found = False
+    receipts_restored = 0
+    total_uncompressed = 0
+
+    with zipfile.ZipFile(zip_path, "r") as zip_ref:
+        for info in zip_ref.infolist():
+            total_uncompressed += info.file_size
+            if total_uncompressed > MAX_RESTORE_BYTES * 2:
+                raise HTTPException(status_code=400, detail="Backup archive is too large.")
+            norm_name = info.filename.replace("\\", "/")
+            filename = os.path.basename(norm_name)
+            if not filename or filename.startswith("._"):
+                continue
+            if filename in DB_FILENAMES:
+                if filename == "util_data.db":
+                    valid_db_found = True
+                with zip_ref.open(info) as src, open(os.path.join(temp_extract_dir, filename), "wb") as dst:
+                    shutil.copyfileobj(src, dst)
+            elif norm_name.startswith("receipts/") or filename.startswith("receipt_"):
+                ext = os.path.splitext(filename)[1].lower()
+                if ext in ALLOWED_RECEIPT_EXTS:
+                    with zip_ref.open(info) as src, open(os.path.join(temp_extract_dir, filename), "wb") as dst:
+                        shutil.copyfileobj(src, dst)
+                    receipts_restored += 1
+
+    if not valid_db_found:
+        raise HTTPException(status_code=400, detail="Invalid backup file: util_data.db not found.")
+    return receipts_restored
+
+
+async def daily_host_backup_loop():
+    try:
+        hour, minute = [int(x) for x in AUTO_BACKUP_TIME.split(":")]
+    except ValueError:
+        hour, minute = 2, 0
+
+    logger.info("Daily host auto-backup scheduler started (runs daily at %02d:%02d)", hour, minute)
+    while True:
+        now = datetime.now()
+        next_run = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if next_run <= now:
+            next_run += timedelta(days=1)
+
+        sleep_seconds = (next_run - now).total_seconds()
+        await asyncio.sleep(sleep_seconds)
+
+        if os.path.isdir(HOST_BACKUP_DIR):
+            try:
+                info = await create_backup_snapshot("host")
+                logger.info(
+                    "Daily host backup saved: %s (%d attachments, %d bytes)",
+                    info["filename"],
+                    info["receipts_count"],
+                    info["size_bytes"],
+                )
+            except Exception as e:
+                logger.error("Daily host backup failed: %s", e)
+        else:
+            logger.warning("Skipping daily host backup: %s is not mounted.", HOST_BACKUP_DIR)
+
+        # Avoid double-triggering within the same minute
+        await asyncio.sleep(65)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     async with engine.begin() as conn:
@@ -108,7 +309,19 @@ async def lifespan(app: FastAPI):
             if not result.scalars().first():
                 db.add(User(id=1, username="family", password_hash=get_password_hash("password")))
                 await db.commit()
-    yield
+
+    backup_task = None
+    if AUTO_BACKUP_ENABLED:
+        backup_task = asyncio.create_task(daily_host_backup_loop())
+    try:
+        yield
+    finally:
+        if backup_task:
+            backup_task.cancel()
+            try:
+                await backup_task
+            except asyncio.CancelledError:
+                pass
 
 
 app = FastAPI(title="Pyrotrack API", version="2.0.2", lifespan=lifespan)
@@ -218,6 +431,11 @@ class AuditLogResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class RestoreSavedRequest(BaseModel):
+    target: str
+    filename: str
 
 
 def validate_entry_dates(ordered, received, started, finished):
@@ -499,30 +717,51 @@ async def upload_receipt(
 
 
 ### ─── SYSTEM OPERATIONS ────────────────────────────────────
-@app.get("/api/v1/backup")
-async def download_backup(current_user: User = Depends(get_current_user)):
-    try:
-        async with engine.connect() as conn:
-            await conn.execute(text("PRAGMA wal_checkpoint(TRUNCATE);"))
-            await conn.commit()
-    except Exception:
-        pass
+@app.post("/api/v1/backups/create")
+async def trigger_backup(
+    target: str = "app",
+    current_user: User = Depends(get_current_user),
+):
+    if target not in ("app", "host"):
+        raise HTTPException(status_code=400, detail="target must be 'app' or 'host'")
+    info = await create_backup_snapshot(target)
+    return {"status": "success", "target": target, **info}
 
-    zip_buffer = io.BytesIO()
-    with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zip_file:
-        for db_file in ["util_data.db", "util_data.db-wal", "util_data.db-shm"]:
-            db_path = os.path.join(DATA_DIR, db_file)
-            if os.path.exists(db_path):
-                zip_file.write(db_path, db_file)
-        for root, _, files in os.walk(RECEIPTS_DIR):
-            for file in files:
-                file_path = os.path.join(root, file)
-                zip_file.write(file_path, os.path.relpath(file_path, DATA_DIR))
-    zip_buffer.seek(0)
-    return Response(
-        content=zip_buffer.getvalue(),
-        media_type="application/x-zip-compressed",
-        headers={"Content-Disposition": f"attachment; filename=pyrotrack_backup_{datetime.now().strftime('%Y%m%d%H%M%S')}.zip"},
+
+@app.get("/api/v1/backups")
+async def list_backups(current_user: User = Depends(get_current_user)):
+    def scan(folder: str):
+        if not os.path.isdir(folder):
+            return []
+        items = []
+        for f in sorted(Path(folder).glob("*.zip"), key=lambda p: p.stat().st_mtime, reverse=True):
+            items.append({
+                "filename": f.name,
+                "size_bytes": f.stat().st_size,
+                "receipts_count": _count_zip_attachments(str(f)),
+                "created_at": datetime.fromtimestamp(f.stat().st_mtime).isoformat(),
+            })
+        return items
+
+    return {
+        "app_backups": await asyncio.to_thread(scan, APP_BACKUP_DIR),
+        "host_mounted": os.path.isdir(HOST_BACKUP_DIR),
+        "auto_schedule": AUTO_BACKUP_TIME if AUTO_BACKUP_ENABLED else None,
+        "host_backups": await asyncio.to_thread(scan, HOST_BACKUP_DIR),
+    }
+
+
+@app.get("/api/v1/backups/download")
+async def download_saved_backup(
+    target: str,
+    filename: str,
+    current_user: User = Depends(get_current_user),
+):
+    file_path = _resolve_backup_file(target, filename)
+    return FileResponse(
+        file_path,
+        media_type="application/zip",
+        filename=os.path.basename(file_path),
     )
 
 
@@ -536,17 +775,26 @@ async def execute_restore_and_reboot(temp_extract_dir: str):
 
     try:
         for old_file in ["util_data.db", "util_data.db-wal", "util_data.db-shm"]:
-            old_path, bak_path = os.path.join(DATA_DIR, old_file), os.path.join(DATA_DIR, old_file + ".bak")
+            old_path = os.path.join(DATA_DIR, old_file)
+            bak_path = os.path.join(DATA_DIR, old_file + ".bak")
             if os.path.exists(old_path):
                 if os.path.exists(bak_path):
                     try:
                         os.remove(bak_path)
-                    except Exception:
+                    except OSError:
                         pass
                 try:
                     os.rename(old_path, bak_path)
-                except Exception:
+                except OSError:
                     pass
+
+        # Rotate existing receipts to receipts.bak so restored attachments match the snapshot cleanly
+        receipts_bak = os.path.join(DATA_DIR, "receipts.bak")
+        if os.path.exists(receipts_bak):
+            shutil.rmtree(receipts_bak, ignore_errors=True)
+        if os.path.exists(RECEIPTS_DIR):
+            os.rename(RECEIPTS_DIR, receipts_bak)
+        os.makedirs(RECEIPTS_DIR, exist_ok=True)
 
         for extracted_file in os.listdir(temp_extract_dir):
             source_path = os.path.join(temp_extract_dir, extracted_file)
@@ -557,6 +805,26 @@ async def execute_restore_and_reboot(temp_extract_dir: str):
     finally:
         shutil.rmtree(temp_extract_dir, ignore_errors=True)
         os._exit(0)
+
+
+@app.post("/api/v1/backups/restore")
+async def restore_saved_backup(
+    req: RestoreSavedRequest,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+):
+    zip_path = _resolve_backup_file(req.target, req.filename)
+    temp_extract_dir = tempfile.mkdtemp(prefix="restore_", dir=DATA_DIR)
+    try:
+        receipts_restored = await asyncio.to_thread(_extract_backup_zip, zip_path, temp_extract_dir)
+        background_tasks.add_task(execute_restore_and_reboot, temp_extract_dir)
+        return {"status": "success", "receipts_restored": receipts_restored}
+    except HTTPException:
+        shutil.rmtree(temp_extract_dir, ignore_errors=True)
+        raise
+    except Exception as e:
+        shutil.rmtree(temp_extract_dir, ignore_errors=True)
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 @app.post("/api/v1/restore")
@@ -578,34 +846,10 @@ async def restore_backup(
     try:
         with open(temp_zip_path, "wb") as f:
             f.write(contents)
-
-        valid_db_found = False
-        total_uncompressed = 0
-        with zipfile.ZipFile(temp_zip_path, "r") as zip_ref:
-            for info in zip_ref.infolist():
-                total_uncompressed += info.file_size
-                if total_uncompressed > MAX_RESTORE_BYTES * 2:
-                    raise HTTPException(status_code=400, detail="Backup archive is too large.")
-                filename = os.path.basename(info.filename)
-                if not filename or filename.startswith("._"):
-                    continue
-                if filename in DB_FILENAMES:
-                    if filename == "util_data.db":
-                        valid_db_found = True
-                    with zip_ref.open(info) as src, open(os.path.join(temp_extract_dir, filename), "wb") as dst:
-                        shutil.copyfileobj(src, dst)
-                elif info.filename.startswith("receipts/") or filename.startswith("receipt_"):
-                    ext = os.path.splitext(filename)[1].lower()
-                    if ext in ALLOWED_RECEIPT_EXTS:
-                        with zip_ref.open(info) as src, open(os.path.join(temp_extract_dir, filename), "wb") as dst:
-                            shutil.copyfileobj(src, dst)
-
-        if not valid_db_found:
-            raise HTTPException(status_code=400, detail="Invalid backup file: util_data.db not found.")
-
+        receipts_restored = await asyncio.to_thread(_extract_backup_zip, temp_zip_path, temp_extract_dir)
         os.remove(temp_zip_path)
         background_tasks.add_task(execute_restore_and_reboot, temp_extract_dir)
-        return {"status": "success"}
+        return {"status": "success", "receipts_restored": receipts_restored}
     except HTTPException:
         shutil.rmtree(temp_extract_dir, ignore_errors=True)
         raise

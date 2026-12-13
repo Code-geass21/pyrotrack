@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from "react";
 import toast, { Toaster } from "react-hot-toast";
 import {
-  Upload,
-  Download,
+  HardDrive,
   ClipboardList,
   ShieldCheck,
   Settings,
@@ -17,6 +16,7 @@ import Auth from "./components/Auth";
 import AccountSettings from "./components/AccountSettings";
 import GasConnectionInfo from "./components/GasConnectionInfo";
 import HorizontalClock from "./components/HorizontalClock";
+import BackupManager from "./components/BackupManager";
 
 export default function App() {
   const [token, setTokenState] = useState(localStorage.getItem("pyro_token"));
@@ -25,6 +25,7 @@ export default function App() {
   const [isAuditOpen, setIsAuditOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isGasInfoOpen, setIsGasInfoOpen] = useState(false);
+  const [isBackupOpen, setIsBackupOpen] = useState(false);
   const [isRebooting, setIsRebooting] = useState(false);
 
   const setToken = (newToken) => {
@@ -61,52 +62,14 @@ export default function App() {
     }
   };
 
-  const handleBackup = async () => {
-    try {
-      const res = await fetch("/api/v1/backup", {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.status === 401) { setToken(null); return; }
-      if (!res.ok) throw new Error(`Backup failed (${res.status})`);
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      const cd = res.headers.get("Content-Disposition") || "";
-      const match = cd.match(/filename="?([^"]+)"?/);
-      a.href = url;
-      a.download = match ? match[1] : "pyrotrack_backup.zip";
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-      toast.success("Backup downloaded");
-    } catch (err) {
-      toast.error("Backup error: " + err.message);
+  const handleRestoreStart = (receiptsCount) => {
+    setIsRebooting(true);
+    if (typeof receiptsCount === "number") {
+      toast.success(`Restoring database + ${receiptsCount} attachments...`);
     }
-  };
-
-  const handleRestore = async (event) => {
-    const file = event.target.files[0];
-    event.target.value = "";
-    if (!file) return;
-    if (!window.confirm("🚨 WARNING: This will overwrite your current database. Proceed?")) return;
-    const formData = new FormData();
-    formData.append("file", file);
-    try {
-      setIsRebooting(true);
-      const res = await fetch("/api/v1/restore", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-        body: formData,
-      });
-      if (res.status === 401) { setIsRebooting(false); setToken(null); return; }
-      if (res.ok) setTimeout(() => { window.location.reload(); }, 5000);
-      else {
-        const errData = await res.json().catch(() => ({}));
-        setIsRebooting(false);
-        toast.error(errData.detail || "Failed to restore backup.");
-      }
-    } catch (err) { setIsRebooting(false); toast.error("Error: " + err.message); }
+    setTimeout(() => {
+      window.location.reload();
+    }, 5000);
   };
 
   const toaster = (
@@ -148,12 +111,11 @@ export default function App() {
             <HorizontalClock />
 
             <div className="flex flex-wrap justify-end gap-3">
-              <label className="text-xs font-bold bg-amber-500/10 text-amber-400 px-4 py-2 rounded border border-amber-500/20 hover:bg-amber-500/20 transition-colors flex items-center gap-2 cursor-pointer">
-                <Upload className="w-3.5 h-3.5" /> Restore Backup
-                <input type="file" accept=".zip" className="hidden" onChange={handleRestore} />
-              </label>
-              <button onClick={handleBackup} className="text-xs font-bold bg-emerald-500/10 text-emerald-400 px-4 py-2 rounded border border-emerald-500/20 hover:bg-emerald-500/20 transition-colors flex items-center gap-2">
-                <Download className="w-3.5 h-3.5" /> Download Backup
+              <button
+                onClick={() => setIsBackupOpen(true)}
+                className="text-xs font-bold bg-emerald-500/10 text-emerald-400 px-4 py-2 rounded border border-emerald-500/20 hover:bg-emerald-500/20 transition-colors flex items-center gap-2"
+              >
+                <HardDrive className="w-3.5 h-3.5" /> Backups
               </button>
               <button onClick={() => setIsGasInfoOpen(true)} className="text-xs bg-cyan-500/10 text-cyan-400 px-4 py-2 rounded border border-cyan-500/20 hover:bg-cyan-500/20 transition-colors flex items-center gap-2">
                 <ClipboardList className="w-3.5 h-3.5" /> Connection Info
@@ -189,6 +151,13 @@ export default function App() {
       <AuditLogViewer isOpen={isAuditOpen} onClose={() => setIsAuditOpen(false)} token={token} />
       <AccountSettings isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} token={token} setToken={setToken} />
       <GasConnectionInfo isOpen={isGasInfoOpen} onClose={() => setIsGasInfoOpen(false)} token={token} />
+      <BackupManager
+        isOpen={isBackupOpen}
+        onClose={() => setIsBackupOpen(false)}
+        token={token}
+        onUnauthorized={() => setToken(null)}
+        onRestoreStart={handleRestoreStart}
+      />
     </div>
   );
 }
