@@ -1,6 +1,15 @@
 import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 
+function formatDetails(details) {
+  if (!details) return "{}";
+  try {
+    return JSON.stringify(JSON.parse(details), null, 2);
+  } catch {
+    return String(details);
+  }
+}
+
 export default function AuditLogViewer({ isOpen, onClose, token }) {
   const [logs, setLogs] = useState([]);
 
@@ -35,14 +44,14 @@ export default function AuditLogViewer({ isOpen, onClose, token }) {
       {isOpen && (
         <>
           {/* Dark Overlay */}
-          <motion.div 
+          <motion.div
             initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
             onClick={onClose}
             className="fixed inset-0 bg-black/70 backdrop-blur-sm z-40"
           />
-          
+
           {/* Sliding Drawer */}
-          <motion.div 
+          <motion.div
             initial={{ x: "100%" }} animate={{ x: 0 }} exit={{ x: "100%" }}
             transition={{ type: "spring", damping: 25, stiffness: 200 }}
             className="fixed top-0 right-0 h-full w-full max-w-md bg-slate-900 border-l border-slate-700 shadow-2xl z-50 flex flex-col"
@@ -54,7 +63,7 @@ export default function AuditLogViewer({ isOpen, onClose, token }) {
 
             <div className="flex-1 overflow-y-auto p-6 space-y-4">
               {logs.length === 0 && <p className="text-slate-500 italic text-center">No audit logs found.</p>}
-              
+
               {logs.map(log => {
                 let badgeColor = "bg-slate-700 text-white";
                 if (log.action === "CREATE") badgeColor = "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30";
@@ -71,7 +80,7 @@ export default function AuditLogViewer({ isOpen, onClose, token }) {
                     </div>
                     <p className="text-xs text-slate-400 mb-2">Target ID: {log.entry_id}</p>
                     <pre className="text-[10px] text-slate-300 bg-[#080C10] p-2 rounded overflow-x-auto border border-slate-800">
-                      {JSON.stringify(JSON.parse(log.details), null, 2)}
+                      {formatDetails(log.details)}
                     </pre>
                   </div>
                 );

@@ -10,6 +10,7 @@ services:
       - "54321:8000"
     environment:
       - TZ=Asia/Kolkata
+      - PYROTRACK_SECRET_KEY=${PYROTRACK_SECRET_KEY}
     volumes:
       - pyrotrack_dev_db:/app/data
     restart: unless-stopped

@@ -8,7 +8,7 @@ class User(Base):
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     username = Column(String, unique=True, index=True)
     password_hash = Column(String)
-    
+
     # 📋 ONE-TIME GAS CONNECTION INFO
     brand = Column(String, nullable=True)
     agency = Column(String, nullable=True)
@@ -25,7 +25,7 @@ class Entry(Base):
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     user_id = Column(Integer, ForeignKey("users.id"), default=1)
-    
+
     # Dates & Finances
     ordered = Column(Date, nullable=True)
     paid = Column(Float, nullable=True)
@@ -39,6 +39,7 @@ class AuditLog(Base):
     __tablename__ = "audit_logs"
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    user_id = Column(Integer, ForeignKey("users.id"), index=True, default=1)
     # Changed from datetime.utcnow to datetime.now
     timestamp = Column(DateTime, default=datetime.now)
     action = Column(String, nullable=False)
