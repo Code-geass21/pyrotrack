@@ -1,4 +1,13 @@
 import React, { useState, useEffect } from "react";
+import toast, { Toaster } from "react-hot-toast";
+import {
+  Upload,
+  Download,
+  ClipboardList,
+  ShieldCheck,
+  Settings,
+  LogOut,
+} from "lucide-react";
 import DataGrid from "./components/DataGrid";
 import LiquidTank from "./components/LiquidTank";
 import DeliveryTracker from "./components/DeliveryTracker";
@@ -38,6 +47,20 @@ export default function App() {
 
   useEffect(() => { fetchEntries(); }, [token]);
 
+  const handleLogout = async () => {
+    try {
+      await fetch("/api/v1/logout", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+    } catch {
+      // Still clear local session if network fails
+    } finally {
+      setToken(null);
+      toast.success("Logged out");
+    }
+  };
+
   const handleBackup = async () => {
     try {
       const res = await fetch("/api/v1/backup", {
@@ -56,8 +79,9 @@ export default function App() {
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
+      toast.success("Backup downloaded");
     } catch (err) {
-      alert("Backup error: " + err.message);
+      toast.error("Backup error: " + err.message);
     }
   };
 
@@ -80,15 +104,30 @@ export default function App() {
       else {
         const errData = await res.json().catch(() => ({}));
         setIsRebooting(false);
-        alert(errData.detail || "Failed to restore backup.");
+        toast.error(errData.detail || "Failed to restore backup.");
       }
-    } catch (err) { setIsRebooting(false); alert("Error: " + err.message); }
+    } catch (err) { setIsRebooting(false); toast.error("Error: " + err.message); }
   };
 
-  if (!token) return <Auth setToken={setToken} />;
+  const toaster = (
+    <Toaster
+      position="bottom-right"
+      toastOptions={{
+        style: {
+          background: "#0f172a",
+          color: "#f8fafc",
+          border: "1px solid #334155",
+          fontSize: "13px",
+        },
+      }}
+    />
+  );
+
+  if (!token) return <>{toaster}<Auth setToken={setToken} /></>;
 
   return (
     <div className="min-h-screen bg-[#080C10] p-8 text-white font-sans selection:bg-[#00D4FF] selection:text-black relative">
+      {toaster}
       {isRebooting && (
         <div className="fixed inset-0 bg-black/90 z-50 flex flex-col items-center justify-center backdrop-blur-sm">
           <div className="w-16 h-16 border-4 border-[#00D4FF] border-t-transparent rounded-full animate-spin mb-4"></div>
@@ -110,22 +149,23 @@ export default function App() {
 
             <div className="flex flex-wrap justify-end gap-3">
               <label className="text-xs font-bold bg-amber-500/10 text-amber-400 px-4 py-2 rounded border border-amber-500/20 hover:bg-amber-500/20 transition-colors flex items-center gap-2 cursor-pointer">
-                🔄 Restore Backup <input type="file" accept=".zip" className="hidden" onChange={handleRestore} />
+                <Upload className="w-3.5 h-3.5" /> Restore Backup
+                <input type="file" accept=".zip" className="hidden" onChange={handleRestore} />
               </label>
               <button onClick={handleBackup} className="text-xs font-bold bg-emerald-500/10 text-emerald-400 px-4 py-2 rounded border border-emerald-500/20 hover:bg-emerald-500/20 transition-colors flex items-center gap-2">
-                💾 Download Backup
+                <Download className="w-3.5 h-3.5" /> Download Backup
               </button>
-              <button onClick={() => setIsGasInfoOpen(true)} className="text-xs bg-cyan-500/10 text-cyan-400 px-4 py-2 rounded border border-cyan-500/20 hover:bg-cyan-500/20 transition-colors">
-                📋 Connection Info
+              <button onClick={() => setIsGasInfoOpen(true)} className="text-xs bg-cyan-500/10 text-cyan-400 px-4 py-2 rounded border border-cyan-500/20 hover:bg-cyan-500/20 transition-colors flex items-center gap-2">
+                <ClipboardList className="w-3.5 h-3.5" /> Connection Info
               </button>
-              <button onClick={() => setIsAuditOpen(true)} className="text-xs bg-slate-800 text-slate-300 px-4 py-2 rounded border border-slate-700 hover:border-slate-500 hover:text-white transition-colors">
-                🛡️ View Audit Logs
+              <button onClick={() => setIsAuditOpen(true)} className="text-xs bg-slate-800 text-slate-300 px-4 py-2 rounded border border-slate-700 hover:border-slate-500 hover:text-white transition-colors flex items-center gap-2">
+                <ShieldCheck className="w-3.5 h-3.5" /> Audit Logs
               </button>
-              <button onClick={() => setIsSettingsOpen(true)} className="text-xs bg-indigo-500/10 text-indigo-400 px-4 py-2 rounded border border-indigo-500/20 hover:bg-indigo-500/20 transition-colors">
-                ⚙️ Account
+              <button onClick={() => setIsSettingsOpen(true)} className="text-xs bg-indigo-500/10 text-indigo-400 px-4 py-2 rounded border border-indigo-500/20 hover:bg-indigo-500/20 transition-colors flex items-center gap-2">
+                <Settings className="w-3.5 h-3.5" /> Account
               </button>
-              <button onClick={() => setToken(null)} className="text-xs bg-red-500/10 text-red-400 px-4 py-2 rounded border border-red-500/20 hover:bg-red-500/20 transition-colors">
-                Log Out
+              <button onClick={handleLogout} className="text-xs bg-red-500/10 text-red-400 px-4 py-2 rounded border border-red-500/20 hover:bg-red-500/20 transition-colors flex items-center gap-2">
+                <LogOut className="w-3.5 h-3.5" /> Log Out
               </button>
             </div>
           </div>

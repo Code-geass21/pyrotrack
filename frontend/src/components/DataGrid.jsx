@@ -1,5 +1,7 @@
 import React, { useState } from "react";
 import { motion } from "framer-motion";
+import toast from "react-hot-toast";
+import { Pencil, FileText, Paperclip } from "lucide-react";
 import { getTodayIST } from "../utils/date";
 
 export default function DataGrid({ entries, refreshData, token }) {
@@ -15,7 +17,10 @@ export default function DataGrid({ entries, refreshData, token }) {
   const jsonHeaders = { "Content-Type": "application/json", ...authHeaders };
 
   const handleNewOrder = async () => {
-    if (!orderDate || !amount) return alert("Please fill in both the date and amount.");
+    if (!orderDate || !amount) {
+      toast.error("Please fill in both the date and amount.");
+      return;
+    }
     try {
       const res = await fetch("/api/v1/entries", {
         method: "POST",
@@ -28,14 +33,16 @@ export default function DataGrid({ entries, refreshData, token }) {
       });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.detail || `Failed to create entry (${res.status})`);
+        toast.error(errData.detail || `Request failed (${res.status})`);
+        return;
       }
       setOrderDate("");
       setAmount("");
       setCommission("");
+      toast.success("Cylinder entry created");
       refreshData();
     } catch (err) {
-      alert(err.message);
+      toast.error(err.message);
     }
   };
 
@@ -63,12 +70,14 @@ export default function DataGrid({ entries, refreshData, token }) {
       });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.detail || `Failed to update entry (${res.status})`);
+        toast.error(errData.detail || `Request failed (${res.status})`);
+        return;
       }
       setEditRowId(null);
+      toast.success("Cylinder entry updated");
       refreshData();
     } catch (err) {
-      alert(err.message);
+      toast.error(err.message);
     }
   };
 
@@ -81,12 +90,14 @@ export default function DataGrid({ entries, refreshData, token }) {
       });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.detail || `Failed to delete entry (${res.status})`);
+        toast.error(errData.detail || `Request failed (${res.status})`);
+        return;
       }
       setEditRowId(null);
+      toast.success("Cylinder entry deleted");
       refreshData();
     } catch (err) {
-      alert(err.message);
+      toast.error(err.message);
     }
   };
 
@@ -101,11 +112,13 @@ export default function DataGrid({ entries, refreshData, token }) {
       });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.detail || `Failed to upload receipt (${res.status})`);
+        toast.error(errData.detail || `Request failed (${res.status})`);
+        return;
       }
+      toast.success("Receipt uploaded");
       refreshData();
     } catch (err) {
-      alert(err.message);
+      toast.error(err.message);
     }
   };
 
@@ -127,7 +140,7 @@ export default function DataGrid({ entries, refreshData, token }) {
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (err) {
       if (tab) tab.close();
-      alert(err.message);
+      toast.error(err.message);
     }
   };
 
@@ -305,7 +318,7 @@ export default function DataGrid({ entries, refreshData, token }) {
                           title="Edit Row"
                           className="text-slate-500 hover:text-[#00D4FF] bg-[#080C10] px-2 py-1 rounded text-xs border border-slate-800"
                         >
-                          ✎
+                          <Pencil className="w-3.5 h-3.5" />
                         </button>
                         {entry.ordered}
                       </td>
@@ -321,11 +334,11 @@ export default function DataGrid({ entries, refreshData, token }) {
                             onClick={() => viewReceipt(entry.id)}
                             className="text-[10px] font-bold bg-[#00D4FF]/10 text-[#00D4FF] px-2 py-1 rounded border border-[#00D4FF]/30 hover:bg-[#00D4FF]/20"
                           >
-                            VIEW REC
+                            <span className="inline-flex items-center gap-1"><FileText className="w-3 h-3" /> REC</span>
                           </button>
                         ) : (
                           <label className="text-[10px] font-bold bg-slate-800 text-slate-400 px-2 py-1 rounded border border-slate-700 hover:text-white cursor-pointer">
-                            + ADD{" "}
+                            <span className="inline-flex items-center gap-1"><Paperclip className="w-3 h-3" /> ADD</span>{" "}
                             <input
                               type="file"
                               accept="image/jpeg,image/png,image/webp,.pdf"

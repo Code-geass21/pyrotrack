@@ -3,6 +3,7 @@ import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
   LineChart, Line, CartesianGrid, PieChart, Pie, Cell, Legend
 } from 'recharts';
+import { Flame, TrendingDown, Clock, Activity } from 'lucide-react';
 import { diffCalendarDays, getTodayIST } from '../utils/dateUtils';
 
 export default function Insights({ entries }) {
@@ -205,7 +206,7 @@ export default function Insights({ entries }) {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
 
           <div className="bg-slate-900 border border-slate-800 p-4 rounded-xl flex items-start gap-4">
-            <div className="bg-emerald-500/20 p-3 rounded-lg text-emerald-400 text-xl">🔥</div>
+            <div className="bg-emerald-500/20 p-3 rounded-lg text-emerald-400"><Flame className="w-5 h-5" /></div>
             <div>
               <h4 className="text-white font-bold text-sm mb-1">Peak Performance</h4>
               <p className="text-slate-400 text-xs leading-relaxed">
@@ -217,7 +218,7 @@ export default function Insights({ entries }) {
           </div>
 
           <div className="bg-slate-900 border border-slate-800 p-4 rounded-xl flex items-start gap-4">
-            <div className="bg-red-500/20 p-3 rounded-lg text-red-400 text-xl">📉</div>
+            <div className="bg-red-500/20 p-3 rounded-lg text-red-400"><TrendingDown className="w-5 h-5" /></div>
             <div>
               <h4 className="text-white font-bold text-sm mb-1">Lowest Performer</h4>
               <p className="text-slate-400 text-xs leading-relaxed">
@@ -229,7 +230,7 @@ export default function Insights({ entries }) {
           </div>
 
           <div className="bg-slate-900 border border-slate-800 p-4 rounded-xl flex items-start gap-4">
-            <div className="bg-amber-500/20 p-3 rounded-lg text-amber-400 text-xl">⏳</div>
+            <div className="bg-amber-500/20 p-3 rounded-lg text-amber-400"><Clock className="w-5 h-5" /></div>
             <div>
               <h4 className="text-white font-bold text-sm mb-1">Logistics Overview</h4>
               <p className="text-slate-400 text-xs leading-relaxed">
@@ -242,7 +243,7 @@ export default function Insights({ entries }) {
           </div>
 
           <div className="bg-slate-900 border border-slate-800 p-4 rounded-xl flex items-start gap-4">
-            <div className="bg-cyan-500/20 p-3 rounded-lg text-cyan-400 text-xl">⚙️</div>
+            <div className="bg-cyan-500/20 p-3 rounded-lg text-cyan-400"><Activity className="w-5 h-5" /></div>
             <div>
               <h4 className="text-white font-bold text-sm mb-1">Current Status</h4>
               <p className="text-slate-400 text-xs leading-relaxed">

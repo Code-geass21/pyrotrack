@@ -8,6 +8,7 @@ class User(Base):
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     username = Column(String, unique=True, index=True)
     password_hash = Column(String)
+    token_version = Column(Integer, default=1, nullable=False)
 
     # 📋 ONE-TIME GAS CONNECTION INFO
     brand = Column(String, nullable=True)

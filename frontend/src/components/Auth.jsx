@@ -1,4 +1,5 @@
 import { useState } from "react";
+import toast from "react-hot-toast";
 
 export default function Auth({ setToken }) {
   const [isLogin, setIsLogin] = useState(true);
@@ -32,7 +33,7 @@ export default function Auth({ setToken }) {
           const err = await res.json();
           throw new Error(err.detail || "Registration failed");
         }
-        alert("Account created! Please log in.");
+        toast.success("Account created! Please log in.");
         setIsLogin(true);
       }
     } catch (err) {

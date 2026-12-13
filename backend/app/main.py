@@ -100,6 +100,7 @@ async def lifespan(app: FastAPI):
             await add_column_if_missing("entries", col, col_type)
 
         await add_column_if_missing("audit_logs", "user_id", "INTEGER DEFAULT 1")
+        await add_column_if_missing("users", "token_version", "INTEGER DEFAULT 1")
 
     if os.environ.get("SEED_DEFAULT_USER", "").lower() == "true":
         async with async_session() as db:
@@ -118,15 +119,16 @@ async def get_current_user(token: str = Depends(oauth2_scheme), db: AsyncSession
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
         user_id: str = payload.get("sub")
-        if user_id is None:
-            raise HTTPException(status_code=401)
+        token_ver = payload.get("ver")
+        if user_id is None or token_ver is None:
+            raise HTTPException(status_code=401, detail="Invalid token")
     except Exception:
         raise HTTPException(status_code=401, detail="Invalid token")
 
     result = await db.execute(select(User).filter(User.id == int(user_id)))
     user = result.scalars().first()
-    if user is None:
-        raise HTTPException(status_code=401)
+    if user is None or (user.token_version or 1) != token_ver:
+        raise HTTPException(status_code=401, detail="Session expired or revoked")
     return user
 
 
@@ -162,6 +164,7 @@ class UserResponse(BaseModel):
 class UserUpdate(BaseModel):
     username: Optional[str] = None
     password: Optional[str] = None
+    current_password: Optional[str] = None
     brand: Optional[str] = None
     agency: Optional[str] = None
     cylinder_number: Optional[str] = None
@@ -253,11 +256,22 @@ async def login(form_data: OAuth2PasswordRequestForm = Depends(), db: AsyncSessi
         raise HTTPException(status_code=401, detail="Incorrect username or password")
 
     token = jwt.encode(
-        {"sub": str(user.id), "exp": datetime.now(timezone.utc) + timedelta(days=30)},
+        {
+            "sub": str(user.id),
+            "ver": user.token_version or 1,
+            "exp": datetime.now(timezone.utc) + timedelta(days=30),
+        },
         SECRET_KEY,
         algorithm=ALGORITHM,
     )
     return {"access_token": token, "token_type": "bearer"}
+
+
+@app.post("/api/v1/logout")
+async def logout(db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    current_user.token_version = (current_user.token_version or 1) + 1
+    await db.commit()
+    return {"status": "success", "message": "Logged out"}
 
 
 @app.get("/api/v1/users/me", response_model=UserResponse)
@@ -273,6 +287,15 @@ async def update_profile(
 ):
     update_data = user_update.dict(exclude_unset=True)
     changes = {}
+
+    if "username" in update_data or "password" in update_data:
+        if not update_data.get("current_password") or not verify_password(
+            update_data["current_password"], current_user.password_hash
+        ):
+            raise HTTPException(status_code=400, detail="Current password is incorrect")
+        if "password" in update_data and len(update_data["password"]) < 8:
+            raise HTTPException(status_code=400, detail="New password must be at least 8 characters")
+        current_user.token_version = (current_user.token_version or 1) + 1
 
     if "username" in update_data:
         result = await db.execute(select(User).filter(User.username == update_data["username"]))
