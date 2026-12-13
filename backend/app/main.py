@@ -217,6 +217,23 @@ class AuditLogResponse(BaseModel):
         from_attributes = True
 
 
+def validate_entry_dates(ordered, received, started, finished):
+    pairs = [
+        ("ordered", ordered, "received", received),
+        ("received", received, "started", started),
+        ("started", started, "finished", finished),
+        ("ordered", ordered, "started", started),
+        ("ordered", ordered, "finished", finished),
+        ("received", received, "finished", finished),
+    ]
+    for earlier_name, earlier_val, later_name, later_val in pairs:
+        if earlier_val and later_val and later_val < earlier_val:
+            raise HTTPException(
+                status_code=422,
+                detail=f"'{later_name}' ({later_val}) cannot be earlier than '{earlier_name}' ({earlier_val}).",
+            )
+
+
 ### ─── AUTH & PROFILE ROUTES ──────────────────────────────────────────
 @app.post("/api/v1/register")
 async def register(user: UserCreate, db: AsyncSession = Depends(get_db)):
@@ -307,6 +324,7 @@ async def get_all_entries(db: AsyncSession = Depends(get_db), current_user: User
 
 @app.post("/api/v1/entries", response_model=EntryResponse)
 async def create_entry(entry: EntryCreate, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    validate_entry_dates(entry.ordered, entry.received, entry.started, entry.finished)
     new_entry = Entry(**entry.dict(exclude_unset=True), user_id=current_user.id)
     db.add(new_entry)
     await db.commit()
@@ -338,6 +356,7 @@ async def update_entry(
     old_data = {c.name: getattr(db_entry, c.name) for c in Entry.__table__.columns}
     for key, value in entry_data.dict(exclude_unset=True).items():
         setattr(db_entry, key, value)
+    validate_entry_dates(db_entry.ordered, db_entry.received, db_entry.started, db_entry.finished)
     await db.commit()
     await db.refresh(db_entry)
 

@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { motion } from "framer-motion";
+import { getTodayIST } from "../utils/date";
 
 export default function DataGrid({ entries, refreshData, token }) {
   const [orderDate, setOrderDate] = useState("");
@@ -8,7 +9,7 @@ export default function DataGrid({ entries, refreshData, token }) {
   const [editRowId, setEditRowId] = useState(null);
   const [editForm, setEditForm] = useState({});
   const [actionDates, setActionDates] = useState({});
-  const today = new Date().toISOString().split("T")[0];
+  const today = getTodayIST();
 
   const authHeaders = { Authorization: `Bearer ${token}` };
   const jsonHeaders = { "Content-Type": "application/json", ...authHeaders };

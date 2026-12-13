@@ -1,12 +1,11 @@
 import { motion } from "framer-motion";
+import { diffCalendarDays, getTodayIST } from "../utils/dateUtils";
 
 export default function LiquidTank({ entries }) {
   const finishedCylinders = entries.filter(e => e.started && e.finished);
   let totalDays = 0;
   finishedCylinders.forEach(e => {
-    const start = new Date(e.started);
-    const end = new Date(e.finished);
-    totalDays += (end - start) / (1000 * 60 * 60 * 24);
+    totalDays += Math.max(0, diffCalendarDays(e.started, e.finished));
   });
 
   let historicalAvg = 60;
@@ -20,29 +19,27 @@ export default function LiquidTank({ entries }) {
   let percentage = 0;
 
   if (activeCylinder) {
-    const start = new Date(activeCylinder.started);
-    const today = new Date();
-    daysUsed = Math.max(0, Math.floor((today - start) / (1000 * 60 * 60 * 24)));
+    daysUsed = Math.max(0, diffCalendarDays(activeCylinder.started, getTodayIST()));
     percentage = Math.max(0, 100 - Math.round((daysUsed / historicalAvg) * 100));
   }
 
-  const liquidColor = percentage > 25 ? "#00D4FF" : "#FF3366"; 
+  const liquidColor = percentage > 25 ? "#00D4FF" : "#FF3366";
 
   return (
     <div className="bg-slate-900 p-8 rounded-xl border border-slate-800 shadow-2xl flex flex-col items-center justify-center min-h-[400px]">
       <h2 className="text-xl font-bold text-white mb-2 tracking-wide">ACTIVE CYLINDER</h2>
       <p className="text-slate-400 text-sm mb-8 h-4">
-        {activeCylinder 
-          ? `${daysUsed} days used (Avg: ${historicalAvg} days)` 
+        {activeCylinder
+          ? `${daysUsed} days used (Avg: ${historicalAvg} days)`
           : "No active cylinder currently connected."}
       </p>
 
       {/* 🇮🇳 AUTHENTIC INDIAN LPG CYLINDER SHAPE */}
       <div className="flex flex-col items-center drop-shadow-[0_10px_20px_rgba(0,0,0,0.5)]">
-        
+
         {/* 1. Top Guard Ring (Handle) */}
         <div className="w-24 h-5 border-4 border-slate-700 rounded-full mb-[-4px] z-10 bg-[#080C10]"></div>
-        
+
         {/* 2. Vertical Support Plates (Neck) */}
         <div className="flex justify-between w-16 mb-[-4px] z-10 px-1">
           <div className="w-1.5 h-5 bg-slate-700 rounded-sm"></div>
@@ -52,7 +49,7 @@ export default function LiquidTank({ entries }) {
 
         {/* 3. Main Domed Body */}
         <div className="relative w-48 h-56 border-4 border-slate-700 rounded-[80px_80px_20px_20px] overflow-hidden bg-[#0a0f16] shadow-[0_0_30px_rgba(0,0,0,0.8)_inset]">
-          
+
           {/* The Liquid Fill */}
           <motion.div
             className="absolute bottom-0 w-full opacity-90"
