@@ -38,17 +38,50 @@ export default function App() {
 
   useEffect(() => { fetchEntries(); }, [token]);
 
+  const handleBackup = async () => {
+    try {
+      const res = await fetch("/api/v1/backup", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.status === 401) { setToken(null); return; }
+      if (!res.ok) throw new Error(`Backup failed (${res.status})`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const cd = res.headers.get("Content-Disposition") || "";
+      const match = cd.match(/filename="?([^"]+)"?/);
+      a.href = url;
+      a.download = match ? match[1] : "pyrotrack_backup.zip";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      alert("Backup error: " + err.message);
+    }
+  };
+
   const handleRestore = async (event) => {
     const file = event.target.files[0];
+    event.target.value = "";
     if (!file) return;
     if (!window.confirm("🚨 WARNING: This will overwrite your current database. Proceed?")) return;
     const formData = new FormData();
     formData.append("file", file);
     try {
       setIsRebooting(true);
-      const res = await fetch("/api/v1/restore", { method: "POST", body: formData });
+      const res = await fetch("/api/v1/restore", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body: formData,
+      });
+      if (res.status === 401) { setIsRebooting(false); setToken(null); return; }
       if (res.ok) setTimeout(() => { window.location.reload(); }, 5000);
-      else { setIsRebooting(false); alert("Failed to restore backup."); }
+      else {
+        const errData = await res.json().catch(() => ({}));
+        setIsRebooting(false);
+        alert(errData.detail || "Failed to restore backup.");
+      }
     } catch (err) { setIsRebooting(false); alert("Error: " + err.message); }
   };
 
@@ -70,7 +103,7 @@ export default function App() {
             <h1 className="text-3xl font-black text-[#00D4FF] tracking-widest drop-shadow-[0_0_10px_rgba(0,212,255,0.3)]">PYROTRACK</h1>
             <p className="text-slate-500 text-sm mt-1">Cooking Gas Intelligence & Logistics</p>
           </div>
-          
+
           <div className="flex flex-col items-end gap-4">
             {/* LIVE HORIZONTAL CLOCK */}
             <HorizontalClock />
@@ -79,9 +112,9 @@ export default function App() {
               <label className="text-xs font-bold bg-amber-500/10 text-amber-400 px-4 py-2 rounded border border-amber-500/20 hover:bg-amber-500/20 transition-colors flex items-center gap-2 cursor-pointer">
                 🔄 Restore Backup <input type="file" accept=".zip" className="hidden" onChange={handleRestore} />
               </label>
-              <a href="/api/v1/backup" className="text-xs font-bold bg-emerald-500/10 text-emerald-400 px-4 py-2 rounded border border-emerald-500/20 hover:bg-emerald-500/20 transition-colors flex items-center gap-2">
+              <button onClick={handleBackup} className="text-xs font-bold bg-emerald-500/10 text-emerald-400 px-4 py-2 rounded border border-emerald-500/20 hover:bg-emerald-500/20 transition-colors flex items-center gap-2">
                 💾 Download Backup
-              </a>
+              </button>
               <button onClick={() => setIsGasInfoOpen(true)} className="text-xs bg-cyan-500/10 text-cyan-400 px-4 py-2 rounded border border-cyan-500/20 hover:bg-cyan-500/20 transition-colors">
                 📋 Connection Info
               </button>

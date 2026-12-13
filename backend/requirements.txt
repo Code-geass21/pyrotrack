@@ -7,3 +7,4 @@ pydantic
 python-multipart
 pyjwt
 bcrypt
+sqlalchemy[asyncio]

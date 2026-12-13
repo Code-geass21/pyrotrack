@@ -10,6 +10,8 @@ __pycache__/
 *.pyd
 .venv/
 venv/
+.env
+gemini_dump.py
 
 # SQLite Runtime Temporary Files
 *.db-wal
