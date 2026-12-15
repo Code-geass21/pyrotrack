@@ -13,8 +13,8 @@ services:
       - PYROTRACK_SECRET_KEY=${PYROTRACK_SECRET_KEY}
       - AUTO_BACKUP_ENABLED=true
       - AUTO_BACKUP_TIME=02:00
-      - AUTO_BACKUP_KEEP_DAYS=30
-      - APP_BACKUP_KEEP_COUNT=15
+      - AUTO_BACKUP_KEEP_DAYS=18250
+      - APP_BACKUP_KEEP_COUNT=330
     volumes:
       - pyrotrack_dev_db:/app/data
       - /home/tony/WebAppBackups/pyroTrack:/host_backups
