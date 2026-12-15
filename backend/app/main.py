@@ -27,6 +27,11 @@ from .database import Base, async_session, engine, get_db
 from .models import AuditLog, Entry, User
 
 logger = logging.getLogger("pyrotrack")
+logger.setLevel(logging.INFO)
+if not logger.handlers:
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(logging.Formatter("%(levelname)s:     [pyrotrack] %(message)s"))
+    logger.addHandler(_handler)
 
 DATA_DIR = "/app/data"
 RECEIPTS_DIR = os.path.join(DATA_DIR, "receipts")
@@ -237,38 +242,51 @@ def _extract_backup_zip(zip_path: str, temp_extract_dir: str) -> int:
     return receipts_restored
 
 
+def _has_host_backup_for_date(day_str: str) -> bool:
+    if not os.path.isdir(HOST_BACKUP_DIR):
+        return False
+    return any(Path(HOST_BACKUP_DIR).glob(f"pyrotrack_auto_{day_str}_*.zip"))
+
+
 async def daily_host_backup_loop():
     try:
         hour, minute = [int(x) for x in AUTO_BACKUP_TIME.split(":")]
     except ValueError:
         hour, minute = 2, 0
 
-    logger.info("Daily host auto-backup scheduler started (runs daily at %02d:%02d)", hour, minute)
+    logger.info(
+        "Daily host auto-backup scheduler started (daily at %02d:%02d with missed-run catch-up)",
+        hour,
+        minute,
+    )
+
     while True:
         now = datetime.now()
-        next_run = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
-        if next_run <= now:
-            next_run += timedelta(days=1)
+        today_target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        today_str = now.strftime("%Y%m%d")
 
-        sleep_seconds = (next_run - now).total_seconds()
-        await asyncio.sleep(sleep_seconds)
+        if now >= today_target:
+            if not os.path.isdir(HOST_BACKUP_DIR):
+                logger.warning("Skipping daily host backup: %s is not mounted.", HOST_BACKUP_DIR)
+                await asyncio.sleep(300)
+                continue
 
-        if os.path.isdir(HOST_BACKUP_DIR):
-            try:
-                info = await create_backup_snapshot("host")
-                logger.info(
-                    "Daily host backup saved: %s (%d attachments, %d bytes)",
-                    info["filename"],
-                    info["receipts_count"],
-                    info["size_bytes"],
-                )
-            except Exception as e:
-                logger.error("Daily host backup failed: %s", e)
-        else:
-            logger.warning("Skipping daily host backup: %s is not mounted.", HOST_BACKUP_DIR)
+            already_backed_up = await asyncio.to_thread(_has_host_backup_for_date, today_str)
+            if not already_backed_up:
+                try:
+                    info = await create_backup_snapshot("host")
+                    logger.info(
+                        "Daily host backup saved: %s (%d attachments, %d bytes)",
+                        info["filename"],
+                        info["receipts_count"],
+                        info["size_bytes"],
+                    )
+                except Exception as e:
+                    logger.error("Daily host backup failed: %s", e)
+                    await asyncio.sleep(300)
+                    continue
 
-        # Avoid double-triggering within the same minute
-        await asyncio.sleep(65)
+        await asyncio.sleep(60)
 
 
 @asynccontextmanager
